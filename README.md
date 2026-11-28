@@ -58,6 +58,56 @@ claude mcp add ghost --scope user \
 
 Check the connection with `claude mcp get ghost`, which should report `Connected`, or type `/mcp` inside a `claude` session. To remove the server, run `claude mcp remove ghost -s user`.
 
+**Hermes Agent:**
+
+Hermes gives a stdio server only the variables listed in its `env` config, not your whole shell environment. MCP support is included in the standard Hermes install.
+
+The safest setup keeps the Admin API key out of `~/.hermes/config.yaml`. Put the key in its own file that only you can read:
+
+```bash
+mkdir -p ~/.config/ghost-mcp
+printf 'GHOST_ADMIN_API_KEY=PASTE_YOUR_ADMIN_API_KEY_HERE\n' > ~/.config/ghost-mcp/.env
+chmod 600 ~/.config/ghost-mcp/.env
+open -e ~/.config/ghost-mcp/.env   # macOS; use any editor elsewhere
+```
+
+Replace the placeholder with your key (no quotes, no spaces) and save. Then register the server, passing the site URL and the path to the key file. `GHOST_MCP_ENV_FILE` must be an absolute path, and `--args` must be the last option:
+
+```bash
+hermes mcp add ghost \
+  --env GHOST_API_URL=https://your-blog.com GHOST_MCP_ENV_FILE=/Users/you/.config/ghost-mcp/.env \
+  --command npx --args -y @proars/ghost-mcp-server
+```
+
+`hermes mcp add` connects to the server right away. If the key is still missing or wrong, the connection fails with `Connection closed`. You can answer `y` to save the config anyway, but Hermes saves it as disabled. After fixing the key, test it and turn the server on:
+
+```bash
+hermes mcp test ghost                            # should print "Connected" and "Tools discovered: 60"
+hermes config set mcp_servers.ghost.enabled true
+hermes mcp list                                  # ghost should show "enabled"
+```
+
+To check the key format without printing it, run `grep -Eq '^GHOST_ADMIN_API_KEY=[0-9a-f]{24}:[0-9a-f]{64}$' ~/.config/ghost-mcp/.env && echo OK`.
+
+The result in `~/.hermes/config.yaml` looks like this:
+
+```yaml
+mcp_servers:
+  ghost:
+    command: npx
+    args: ["-y", "@proars/ghost-mcp-server"]
+    enabled: true
+    env:
+      GHOST_API_URL: https://your-blog.com
+      GHOST_MCP_ENV_FILE: /Users/you/.config/ghost-mcp/.env
+```
+
+You can also put `GHOST_ADMIN_API_KEY` directly under `env` instead of `GHOST_MCP_ENV_FILE`. That works too, but then the key is stored in plain text in `config.yaml`.
+
+Start a new Hermes session, or type `/reload-mcp` in a running one. Hermes adds a prefix to each MCP tool name, so `get_site` shows up as `mcp_ghost_get_site`. To expose only some tools, run `hermes mcp configure ghost`, which writes a `tools` filter with `include` or `exclude`. The filter uses the server's own tool names, without the prefix. Turning off the `delete_*` tools, `upload_theme`, `activate_theme` and `ghost_api_request` is a sensible default.
+
+If the connection fails, check that `GHOST_API_URL` doesn't redirect (for example, `www.` to the bare domain). Run `curl -sI https://your-blog.com/ghost/api/admin/site/`, which should return `200`, not `301`.
+
 Any other stdio MCP client can run the same command, `npx -y @proars/ghost-mcp-server`, with the two environment variables.
 
 **Updating:** `npx` uses a cache, so `@latest` may not be checked against the registry on every start. To force a registry freshness check whenever the command runs, use `npx --prefer-online -y @proars/ghost-mcp-server@latest`. In a JSON client configuration, set `args` to:
@@ -193,7 +243,7 @@ The tests check catalog and tool consistency, request construction, file safety,
 Yes, as long as you can reach the Admin API and have a key. Set `GHOST_API_URL` to the API URL shown on your custom integration page in Ghost Admin. This matters most for Ghost(Pro) and for sites behind a custom domain, because the server never follows redirects: an address that redirects to another one will fail.
 
 **Which clients does it support?**
-Any MCP client that can start a stdio server, including Claude Desktop, Claude Code and Cursor.
+Any MCP client that can start a stdio server, including Claude Desktop, Claude Code, Cursor and Hermes Agent.
 
 **Can it read my public content without an Admin key?**
 No. It uses the Admin API only. The public Content API is not covered.
